@@ -1,14 +1,10 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 
 import type { AuthService, Principal } from "~/server/web/auth";
 import { Capabilities } from "~/server/web/roles";
 import type { Machine } from "~/types";
 
 import { createTestAuth } from "./create-auth";
-
-vi.mock("~/utils/log", () => ({
-  default: { warn: vi.fn(), error: vi.fn(), debug: vi.fn(), info: vi.fn() },
-}));
 
 describe("findOrCreateUser", () => {
   let auth: AuthService;
@@ -54,6 +50,12 @@ describe("findOrCreateUser", () => {
     const id1 = await auth.findOrCreateUser("sub-1", { name: "Alice" });
     const id2 = await auth.findOrCreateUser("sub-1", { name: "Alice" });
     expect(id1).toBe(id2);
+  });
+
+  test("records the first login", async () => {
+    const id = await auth.findOrCreateUser("sub-1");
+    const user = (await auth.listUsers()).find((u) => u.id === id);
+    expect(user?.last_login_at).toBeInstanceOf(Date);
   });
 
   test("updates name and email on re-login", async () => {
@@ -252,6 +254,17 @@ describe("session round-trip", () => {
 
     await expect(auth.require(request)).rejects.toThrow();
   });
+
+  test("session cookies are HttpOnly", async () => {
+    const userId = await auth.findOrCreateUser("sub-1", { name: "Alice" });
+
+    const oidcCookie = await auth.createOidcSession(userId, { name: "Alice" });
+    const apiKeyCookie = await auth.createApiKeySession("hskey-api-test", "API key", 60_000);
+
+    expect(oidcCookie).toMatch(/;\s*HttpOnly/i);
+    expect(apiKeyCookie).toMatch(/;\s*HttpOnly/i);
+    expect(await auth.destroySession()).toMatch(/;\s*HttpOnly/i);
+  });
 });
 
 describe("proxy authentication", () => {
@@ -407,15 +420,19 @@ describe("authorization", () => {
     expect(auth.can(apiKeyPrincipal, Capabilities.owner)).toBe(true);
   });
 
-  test("canManageNode() returns true when user owns the node (matching headscaleUserId)", () => {
-    expect(auth.canManageNode(oidcPrincipal, machine)).toBe(true);
-  });
-
-  test("canManageNode() returns false when user doesn't own the node and lacks write_machines", () => {
-    const otherMachine: Machine = {
-      ...machine,
-      user: { id: "hs-other", name: "other", createdAt: "" },
+  test("nodeAccess() limits owners to their own untagged nodes", () => {
+    const member: Principal = {
+      kind: "oidc",
+      sessionId: "test",
+      user: { id: "u2", subject: "sub2", role: "member", headscaleUserId: "hs-1" },
+      profile: { name: "Member" },
     };
-    expect(auth.canManageNode(oidcPrincipal, otherMachine)).toBe(false);
+    const other: Machine = { ...machine, user: { id: "hs-other", name: "other", createdAt: "" } };
+
+    expect(auth.nodeAccess(oidcPrincipal, machine)).toBe("owner");
+    expect(auth.nodeAccess(oidcPrincipal, { ...machine, tags: ["tag:server"] })).toBe("none");
+    expect(auth.nodeAccess(oidcPrincipal, other)).toBe("none");
+    expect(auth.nodeAccess(member, machine)).toBe("none");
+    expect(auth.nodeAccess(apiKeyPrincipal, other)).toBe("full");
   });
 });

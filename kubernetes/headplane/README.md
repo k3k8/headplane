@@ -11,15 +11,19 @@ ConfigMap is the single source of truth and is mounted read-only:
 | --- | --- | --- |
 | `/etc/headscale-config/config.yaml` | ConfigMap `headscale-config`, read-only | Helm values only |
 | `/etc/headscale/` | PVC (`headscale.persistence.pvc.name`) | headscale: database, `noise_private.key`, DERP key, unix socket |
-| `/etc/headscale/extra_records.json` | same PVC, writable | Headplane, from the DNS page |
+| `/etc/headscale/extra_records.json` | same PVC, writable | you, by hand, with Headplane 0.8.x (see below) |
 
 headscale is pointed at the ConfigMap through `HEADSCALE_CONFIG`, so nothing in
 the cluster can edit its configuration and drift away from git.
 
 Because the file is read-only, Headplane detects it and renders the DNS
-settings as read-only rather than accepting edits it could not persist. Extra
-DNS records stay editable: they live in their own file on the writable volume,
-which headscale watches and applies without a restart.
+settings as read-only rather than accepting edits it could not persist.
+
+Extra DNS records live in their own file on the writable volume, which headscale
+watches and applies without a restart. Headplane 0.8.x still disables them in
+its UI along with the rest of the DNS page, because it only checks whether the
+main config is writable. Until the next Headplane minor, which checks the
+records file on its own, edit `extra_records.json` on the volume directly.
 
 ### Which changes restart the pod
 
@@ -42,6 +46,20 @@ the next restart.
 > Adding a key that headscale **cannot** reload? Put it outside the
 > `includeReloadable` guards in `_helpers.tpl`, or changing it will silently do
 > nothing.
+
+## Upgrading to 0.1.12
+
+- **Headplane moves from 0.8.1 to 0.8.3**, which fixes
+  [GHSA-jhh3-g853-mxjc](https://github.com/tale/headplane/security/advisories/GHSA-jhh3-g853-mxjc):
+  images up to 0.8.1 trust certificate chains from the compromised eMudhra
+  intermediates, so someone who can intercept Headplane's outbound traffic
+  could pose as the OIDC provider. If `headplane.image.tag` is set in your
+  values, change it too: it overrides the chart's version.
+- Nothing in the values or the rendered configuration changes, and there is no
+  database migration, so going back to 0.1.11 works.
+- A machine's page now needs a role that can view machines, like the machines
+  list already did.
+- The pod restarts once, and headscale with it, since both run in one pod.
 
 ## Upgrading to 0.1.11
 

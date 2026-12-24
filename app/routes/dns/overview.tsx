@@ -20,11 +20,12 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const auth = context.get(authContext);
   const headscaleConfig = context.get(headscaleConfigContext);
 
-  if (!headscaleConfig.readable()) {
-    throw new Error("No configuration is available");
-  }
-
   const principal = await auth.requireCapability(request, Capabilities.read_network);
+
+  // Without Headscale's config there's no DNS page, as the hidden tab suggests.
+  if (!headscaleConfig.readable()) {
+    throw new Response(null, { status: 404 });
+  }
 
   const writablePermission = auth.can(principal, Capabilities.write_network);
 
@@ -64,9 +65,9 @@ export default function Page() {
       <div className="max-w-5xl">
         {isDisabled && (
           <Callout className="mb-6">
-            {data.writable
+            {!data.access
               ? "Your permissions don't allow changes to DNS settings."
-              : "The Headscale configuration is read-only, so DNS settings can't be changed here."}
+              : "The Headscale configuration is read-only, so general DNS settings can't be changed here."}
           </Callout>
         )}
         {!isDisabled && !data.isAutoApplied && (
@@ -88,7 +89,7 @@ export default function Page() {
         <ManageNS global={data.nameservers} isDisabled={isDisabled} split={data.splitDns} />
         <ManageRecords
           hasRecordsFile={data.hasRecordsFile}
-          isDisabled={isDisabled}
+          isDisabled={!data.access}
           isReadOnly={!data.recordsWritable}
           records={data.extraRecords}
         />

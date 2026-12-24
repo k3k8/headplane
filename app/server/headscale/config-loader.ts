@@ -1,9 +1,9 @@
 import { constants, access, readFile, writeFile } from "node:fs/promises";
-import { exit } from "node:process";
 
 import * as v from "valibot";
 import { Document, parseDocument } from "yaml";
 
+import { ConfigError } from "~/server/config/error";
 import log from "~/utils/log";
 
 import { DNSRecord, HeadscaleDNSConfig, loadHeadscaleDNS } from "./config-dns";
@@ -28,6 +28,7 @@ interface OIDCConfigView {
   allowedDomains: string[];
   allowedGroups: string[];
   allowedUsers: string[];
+  emailVerifiedRequired: boolean;
 }
 
 interface ParsedDNSConfig {
@@ -111,6 +112,7 @@ const oidcConfigSchema = v.object({
   allowed_domains: v.optional(v.fallback(stringArraySchema, []), []),
   allowed_groups: v.optional(v.fallback(stringArraySchema, []), []),
   allowed_users: v.optional(v.fallback(stringArraySchema, []), []),
+  email_verified_required: v.optional(v.fallback(goBooleanSchema, true), true),
 });
 const rawOIDCConfigSchema = v.fallback(
   v.object({
@@ -219,6 +221,7 @@ function getOIDCConfig(config: HeadscaleConfigState): OIDCConfigView | undefined
     allowedDomains: oidc.output.allowed_domains,
     allowedGroups: oidc.output.allowed_groups,
     allowedUsers: oidc.output.allowed_users,
+    emailVerifiedRequired: oidc.output.email_verified_required,
   };
 }
 
@@ -346,14 +349,7 @@ export async function loadHeadscaleConfig(path?: string, dnsPath?: string) {
 
   const dns = await loadHeadscaleDNS(dnsPath ?? extraRecordsPath);
   if (dns && !extraRecordsPath) {
-    log.error(
-      "config",
-      "Using separate DNS config file but dns.extra_records_path is not set in Headscale config",
-    );
-    log.error("config", "Please set `dns.extra_records_path` in the Headscale config");
-    log.error("config", "Or remove `headscale.dns_records_path` from the Headplane config");
-
-    exit(1);
+    throw ConfigError.from("DNS_RECORDS_PATH_UNSET", {});
   }
 
   return createHeadscaleConfig(w ? "rw" : "ro", dns, document, path);
