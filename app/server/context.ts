@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { createContext } from "react-router";
+import { createContext, RouterContextProvider } from "react-router";
 
 import log from "~/utils/log";
 
@@ -14,6 +14,7 @@ import { createLiveStore, nodesResource, usersResource } from "./headscale/live-
 import { type AgentManager, createAgentManager } from "./hp-agent";
 import { createOidcService, type OidcService } from "./oidc/provider";
 import { createAuthService, type Principal } from "./web/auth";
+import { createJwtAuthService, type JwtAuthService } from "./web/jwt-auth";
 
 export type AppContext = Awaited<ReturnType<typeof createAppContext>>;
 export const agentsContext = createContext<AppContext["agents"]>();
@@ -25,6 +26,7 @@ export const headscaleApiKeyContext = createContext<AppContext["headscaleApiKey"
 export const headscaleConfigContext = createContext<AppContext["hs"]>();
 export const headscaleLiveStoreContext = createContext<AppContext["hsLive"]>();
 export const integrationContext = createContext<AppContext["integration"]>();
+export const jwtAuthContext = createContext<AppContext["jwtAuth"]>();
 export const oidcContext = createContext<AppContext["oidc"]>();
 export const requestApiContext = createContext<AppContext["apiForRequest"]>();
 
@@ -35,10 +37,8 @@ export async function createAppContext(config: HeadplaneConfig) {
     certPath: config.headscale.tls_cert_path,
   });
 
-  // Resolve the Headscale API key: headscale.api_key takes precedence,
-  // falling back to the deprecated oidc.headscale_api_key for compatibility.
+  // TODO: Remove this fallback on Headplane 1.0.0
   const headscaleApiKey = config.headscale.api_key ?? config.oidc?.headscale_api_key;
-
   const agents = await buildAgents(
     config,
     headscale.capabilities.preAuthKeysHaveStableIds,
@@ -46,9 +46,14 @@ export async function createAppContext(config: HeadplaneConfig) {
     db,
   );
 
+  const jwtAuth = buildJwtAuth(config, headscaleApiKey);
+
   const auth = createAuthService({
     secret: config.server.cookie_secret,
     headscaleApiKey,
+    jwtAuth: jwtAuth
+      ? { service: jwtAuth, defaultRole: config.server.jwt_auth?.default_role }
+      : undefined,
     proxyAuth: config.server.proxy_auth
       ? {
           enabled: config.server.proxy_auth.enabled,
@@ -64,6 +69,7 @@ export async function createAppContext(config: HeadplaneConfig) {
     db,
     cookie: {
       name: "_hp_auth",
+      path: config.server.base_path,
       secure: config.server.cookie_secure,
       maxAge: config.server.cookie_max_age,
       domain: config.server.cookie_domain,
@@ -71,20 +77,19 @@ export async function createAppContext(config: HeadplaneConfig) {
   });
 
   const oidc = buildOidc(config, headscaleApiKey);
-
   const hsLive = createLiveStore([nodesResource, usersResource]);
   const hs = await loadHeadscaleConfig(
     config.headscale.config_path,
     config.headscale.dns_records_path,
   );
-  const integration = await loadIntegration(config.integration);
 
-  // Disposers run in reverse-registration order on shutdown.
+  const integration = await loadIntegration(config.integration);
   const disposers: Array<() => Promise<void> | void> = [
     () => auth.stop(),
     () => hsLive.dispose(),
     () => headscale.dispose(),
   ];
+
   if (agents.state === "enabled") {
     disposers.push(() => agents.value.dispose());
   }
@@ -114,6 +119,7 @@ export async function createAppContext(config: HeadplaneConfig) {
   return {
     config,
     db,
+    jwtAuth,
     headscale,
     headscaleApiKey,
     agents,
@@ -128,6 +134,46 @@ export async function createAppContext(config: HeadplaneConfig) {
   };
 }
 
+export function buildJwtAuth(
+  config: HeadplaneConfig,
+  headscaleApiKey: string | undefined,
+): JwtAuthService | undefined {
+  const jwtAuth = config.server.jwt_auth;
+  if (!jwtAuth?.enabled) {
+    return;
+  }
+
+  if (!headscaleApiKey) {
+    throw new Error("server.jwt_auth requires headscale.api_key to be configured");
+  }
+
+  return createJwtAuthService({
+    header: jwtAuth.header,
+    issuer: jwtAuth.issuer,
+    jwksEndpoint: jwtAuth.jwks_endpoint,
+    audience: jwtAuth.audience,
+    algorithms: jwtAuth.algorithms,
+    logoutUrl: jwtAuth.logout_url,
+  });
+}
+
+export function createRouterContext(ctx: AppContext) {
+  const context = new RouterContextProvider();
+  context.set(agentsContext, ctx.agents);
+  context.set(appConfigContext, ctx.config);
+  context.set(authContext, ctx.auth);
+  context.set(dbContext, ctx.db);
+  context.set(jwtAuthContext, ctx.jwtAuth);
+  context.set(headscaleContext, ctx.headscale);
+  context.set(headscaleApiKeyContext, ctx.headscaleApiKey);
+  context.set(headscaleConfigContext, ctx.hs);
+  context.set(headscaleLiveStoreContext, ctx.hsLive);
+  context.set(integrationContext, ctx.integration);
+  context.set(oidcContext, ctx.oidc);
+  context.set(requestApiContext, ctx.apiForRequest);
+  return context;
+}
+
 function buildOidc(
   config: HeadplaneConfig,
   headscaleApiKey: string | undefined,
@@ -135,12 +181,15 @@ function buildOidc(
   if (!config.oidc) {
     return disabled("OIDC is not configured");
   }
+
   if (config.oidc.enabled === false) {
     return disabled("OIDC is disabled in the configuration");
   }
+
   if (!headscaleApiKey) {
     return disabled("OIDC requires headscale.api_key to be configured");
   }
+
   if (!config.server.base_url) {
     log.warn("config", "OIDC is disabled because `server.base_url` is not set");
     return disabled("OIDC requires server.base_url to be configured");
@@ -152,6 +201,7 @@ function buildOidc(
       clientId: config.oidc.client_id,
       clientSecret: config.oidc.client_secret,
       baseUrl: config.server.base_url,
+      basePath: config.server.base_path,
       authorizationEndpoint: config.oidc.authorization_endpoint,
       tokenEndpoint: config.oidc.token_endpoint,
       userinfoEndpoint: config.oidc.userinfo_endpoint,
@@ -161,6 +211,7 @@ function buildOidc(
         config.oidc.token_endpoint_auth_method === "client_secret_jwt"
           ? undefined
           : config.oidc.token_endpoint_auth_method,
+
       usePkce: config.oidc.use_pkce,
       scope: config.oidc.scope,
       subjectClaims: config.oidc.subject_claims,
@@ -183,22 +234,26 @@ async function buildAgents(
   if (!agentConfig?.enabled) {
     return disabled("Agent is not enabled in the configuration");
   }
+
   if (!apiClient) {
     return disabled("Agent requires headscale.api_key to be configured");
   }
+
   if (!supportsTagOnlyKeys) {
     return disabled("Agent requires Headscale 0.28 or newer");
   }
 
   const manager = await createAgentManager(
     agentConfig,
-    config.headscale.url,
+    config.headscale,
     apiClient,
     supportsTagOnlyKeys,
     db,
   );
+
   if (!manager) {
     return disabled("Agent failed to initialize (see logs)");
   }
+
   return enabled(manager);
 }

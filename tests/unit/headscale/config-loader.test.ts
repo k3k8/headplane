@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { parse } from "yaml";
 
+import { ConfigError } from "~/server/config/error";
 import { loadHeadscaleConfig } from "~/server/headscale/config-loader";
 
 describe("Headscale config loader", () => {
@@ -173,7 +174,18 @@ describe("Headscale config loader", () => {
     expect(await readFile(path, "utf8")).toBe(yaml);
   });
 
-  test("reads OIDC restrictions as empty arrays when unset", async () => {
+  test("a separate DNS records file needs dns.extra_records_path in Headscale", async () => {
+    const path = join(dir, "config.yaml");
+    const recordsPath = join(dir, "extra-records.json");
+    await writeFile(recordsPath, "[]");
+    await writeFile(path, "server_url: http://localhost:8080\n");
+
+    await expect(loadHeadscaleConfig(path, recordsPath)).rejects.toEqual(
+      ConfigError.from("DNS_RECORDS_PATH_UNSET", {}),
+    );
+  });
+
+  test("reads unset OIDC restrictions as empty, with verified emails required", async () => {
     const path = join(dir, "config.yaml");
     await writeFile(
       path,
@@ -188,6 +200,7 @@ describe("Headscale config loader", () => {
       allowedDomains: [],
       allowedGroups: [],
       allowedUsers: [],
+      emailVerifiedRequired: true,
     });
   });
 

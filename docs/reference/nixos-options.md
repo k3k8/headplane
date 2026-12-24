@@ -66,8 +66,9 @@ _Example:_ `"config.sops.secrets.headscale_api_key.path"`
 
 _Description:_ Path to the Headscale configuration file.
 This is optional, but HIGHLY recommended for the best experience.
-If this is read only, Headplane will show your configuration settings
-in the Web UI, but they cannot be changed.
+If this file is read-only, Headplane can display settings but cannot
+change them. DNS records are still editable if Headscale's
+`dns.extra_records_path` points to a file writable by Headplane.
 
 _Type:_ null or absolute path
 
@@ -331,6 +332,16 @@ _Description:_ Server configuration for Headplane web application.
 _Type:_ submodule
 
 _Default:_ `{ }`
+
+## settings.server.base_path
+
+_Description:_ Dashboard path prefix, with a leading slash and no trailing slash.
+
+_Type:_ string
+
+_Default:_ `"/admin"`
+
+_Example:_ `"/dashboard"`
 
 ## settings.server.cookie_secret_path
 

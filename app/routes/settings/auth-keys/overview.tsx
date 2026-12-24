@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { data } from "react-router";
 
 import Callout from "~/components/callout";
 import FilterDropdown from "~/components/filter-dropdown";
@@ -14,6 +15,7 @@ import {
 } from "~/server/context";
 import { usersResource } from "~/server/headscale/live-store";
 import { isUserPrincipal } from "~/server/web/auth";
+import { ownsHeadscaleUser } from "~/server/web/headscale-identity";
 import { Capabilities } from "~/server/web/roles";
 import type { PreAuthKey } from "~/types";
 import type { User } from "~/types/User";
@@ -33,9 +35,19 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const headscaleLiveStore = context.get(headscaleLiveStoreContext);
 
   const { principal, api } = await getRequestApi(request);
+  const canGenerateAny = auth.can(principal, Capabilities.generate_authkeys);
+  const canGenerateOwn = auth.can(principal, Capabilities.generate_own_authkeys);
+  if (!canGenerateAny && !canGenerateOwn) {
+    throw data("You don't have permission to do this. Ask your administrator for access.", {
+      status: 403,
+    });
+  }
 
+  // Self-service users only see their own user and its keys.
   const usersSnap = await headscaleLiveStore.get(usersResource, api);
-  const users = usersSnap.data;
+  const users = canGenerateAny
+    ? usersSnap.data
+    : usersSnap.data.filter((user) => ownsHeadscaleUser(principal, user));
 
   let keys: { user: User | null; preAuthKeys: PreAuthKey[] }[];
   let missing: { user: User; error: unknown }[] = [];
@@ -61,7 +73,7 @@ export async function loader({ request, context }: Route.LoaderArgs) {
 
     keys = [];
     const tagOnly = keysByUser.get(null);
-    if (tagOnly?.length) {
+    if (canGenerateAny && tagOnly?.length) {
       keys.push({ preAuthKeys: tagOnly, user: null });
     }
     for (const user of users) {
@@ -98,14 +110,23 @@ export async function loader({ request, context }: Route.LoaderArgs) {
       .map(({ user, error }) => ({ error, user }));
   }
 
-  const canGenerateAny = auth.can(principal, Capabilities.generate_authkeys);
-  const canGenerateOwn = auth.can(principal, Capabilities.generate_own_authkeys);
+  // Whether a key has expired is decided here, on the server's clock. Headscale
+  // stamps an expired key with its own time, so a browser clock even a second
+  // behind would still list a key it just expired as active.
+  const now = Date.now();
+  const listed = keys.map(({ user, preAuthKeys }) => ({
+    user,
+    preAuthKeys: preAuthKeys.map((key) => ({
+      ...key,
+      expired: new Date(key.expiration).getTime() <= now,
+    })),
+  }));
 
   return {
     access: canGenerateAny || canGenerateOwn,
     currentHeadscaleUserId: isUserPrincipal(principal) ? principal.user.headscaleUserId : undefined,
     currentSubject: isUserPrincipal(principal) ? principal.user.subject : undefined,
-    keys,
+    keys: listed,
     missing,
     selfServiceOnly: !canGenerateAny && canGenerateOwn,
     url: config.headscale.public_url ?? config.headscale.url,
@@ -145,13 +166,12 @@ export default function Page({
 
   const userOptions = [
     ...keys
-      .filter((k): k is { user: User; preAuthKeys: PreAuthKey[] } => k.user !== null)
+      .filter((k): k is (typeof keys)[number] & { user: User } => k.user !== null)
       .map(({ user }) => ({ value: user.id, label: getUserDisplayName(user) })),
     ...(keys.some(({ user }) => user === null) ? [{ value: TAG_ONLY, label: "Tags only" }] : []),
   ];
 
   const filteredKeys = useMemo(() => {
-    const now = new Date();
     return keys
       .filter(({ user }) => {
         if (selectedUser === null) {
@@ -166,8 +186,6 @@ export default function Page({
       })
       .flatMap(({ preAuthKeys }) => preAuthKeys)
       .filter((key) => {
-        const isPastExpiry = new Date(key.expiration) < now;
-
         switch (status) {
           case null:
             return true;
@@ -176,9 +194,9 @@ export default function Page({
           case "reusable":
             return key.reusable;
           case "expired":
-            return isPastExpiry;
+            return key.expired;
           case "active":
-            return !isPastExpiry;
+            return !key.expired;
         }
       })
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
