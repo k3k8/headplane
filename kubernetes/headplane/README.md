@@ -11,7 +11,7 @@ ConfigMap is the single source of truth and is mounted read-only:
 | --- | --- | --- |
 | `/etc/headscale-config/config.yaml` | ConfigMap `headscale-config`, read-only | Helm values only |
 | `/etc/headscale/` | PVC (`headscale.persistence.pvc.name`) | headscale: database, `noise_private.key`, DERP key, unix socket |
-| `/etc/headscale/extra_records.json` | same PVC, writable | Headplane, from the DNS page |
+| `/etc/headscale/extra_records.json` | same PVC, writable | you, by hand, with Headplane 0.8.x (see below) |
 
 headscale is pointed at the ConfigMap through `HEADSCALE_CONFIG`, so nothing in
 the cluster can edit its configuration and drift away from git.

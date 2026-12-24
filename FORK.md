@@ -107,6 +107,13 @@ values in use before `appVersion` moves to it:
   turns on by itself. Everyone who signs in to Headplane needs a matching email,
   and the provider has to send `email_verified: true` to Headplane's client too,
   not only to Headscale's. The owner always gets in.
+- **`oidc.allowed_groups` applies to Headplane's sign-in as well.** The chart does
+  not render that key today, so nothing happens yet. If it is ever added,
+  Headplane's own `oidc.scope` needs `groups` too when the provider only sends
+  the claim on request, or nobody but the owner gets in.
+- **Only owners, admins and IT admins can pick which Headscale user their account
+  links to** after signing in. Everyone else links automatically, by subject or
+  email, or is linked from the Users page.
 - **`disableApiKeyLogin: true` starts refusing API keys** at sign-in while single
   sign-on works. Until now it only hid the field.
 - **Auditors and viewers lose** tags, routes, expiry and owner changes on their
