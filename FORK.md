@@ -116,8 +116,6 @@ values in use before `appVersion` moves to it:
   email, or is linked from the Users page.
 - **`disableApiKeyLogin: true` starts refusing API keys** at sign-in while single
   sign-on works. Until now it only hid the field.
-- **Auditors and viewers lose** tags, routes, expiry and owner changes on their
-  own machines.
 - **The Kubernetes integration restarts Headscale** (SIGTERM) instead of sending
   SIGHUP after a config edit. With the config read-only nothing triggers it, and
   the sidecar's `restartPolicy: Always` would bring Headscale back.
@@ -131,3 +129,4 @@ values in use before `appVersion` moves to it:
 | ---------- | ---------------------------- | ----- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-10-22 | `fc6f6ce` (after 0.8.1)      | 0.8.1 | 0.1.11 | Rebased, and moved from our own image to the official one. Dropped our fix for linking users: upstream had fixed it.                                                                                                                                     |
 | 2026-12-24 | `b02f234` (20 commits later) | 0.8.3 | 0.1.12 | First follow by merge. 0.8.2 fixes GHSA-jhh3-g853-mxjc (images trusted the compromised eMudhra intermediates). 0.8.1 to 0.8.3 has no config, OIDC or migration change. The rest is agent fixes, which the chart does not enable, and a permission check. |
+| 2026-12-31 | `6cc25bb` (12 commits later) | 0.8.4 | 0.1.13 | 0.8.4 fixes four permission holes: GHSA-9gqw-6fr2-9c5q, GHSA-5pp7-gqm9-w3w9, GHSA-mxj8-76rx-3rw7 and GHSA-j856-qcm2-p284. 0.8.3 to 0.8.4 has no config, OIDC or migration change, but auditors and viewers can do less with their own machines.          |

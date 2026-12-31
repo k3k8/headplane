@@ -47,6 +47,34 @@ the next restart.
 > `includeReloadable` guards in `_helpers.tpl`, or changing it will silently do
 > nothing.
 
+## Upgrading to 0.1.13
+
+- **Headplane moves from 0.8.3 to 0.8.4**, which fixes four permission holes.
+  The first two need no role at all, only an account that can sign in:
+  - Anyone could change the tags, routes and owner of their own machines
+    ([GHSA-9gqw-6fr2-9c5q](https://github.com/tale/headplane/security/advisories/GHSA-9gqw-6fr2-9c5q)).
+  - Everyone's auth keys were sent to anyone signed in
+    ([GHSA-5pp7-gqm9-w3w9](https://github.com/tale/headplane/security/advisories/GHSA-5pp7-gqm9-w3w9)).
+  - Viewers and auditors could create tagged auth keys and expire other
+    people's keys
+    ([GHSA-mxj8-76rx-3rw7](https://github.com/tale/headplane/security/advisories/GHSA-mxj8-76rx-3rw7)).
+  - Admins and IT admins could make themselves owner
+    ([GHSA-j856-qcm2-p284](https://github.com/tale/headplane/security/advisories/GHSA-j856-qcm2-p284)).
+
+  If `headplane.image.tag` is set in your values, change it too: it overrides
+  the chart's version.
+- **Auditors and viewers can no longer change the tags, routes, key expiry or
+  owner of their own machines.** Give anyone who needs to a role that manages
+  machines, such as IT admin.
+- **Expire old auth keys after upgrading.** Keys created before headscale 0.28
+  were sent in full, and the upgrade does not revoke them. In
+  Settings → Pre-Auth Keys, look through the active ones. headscale 0.30 lists
+  them as `hskey-auth-legacy-…`; older versions show the whole key without the
+  `hskey-auth-` prefix.
+- Nothing in the values or the rendered configuration changes, and there is no
+  database migration, so going back to 0.1.12 works, but reopens the holes.
+- The pod restarts once, and headscale with it, since both run in one pod.
+
 ## Upgrading to 0.1.12
 
 - **Headplane moves from 0.8.1 to 0.8.3**, which fixes
