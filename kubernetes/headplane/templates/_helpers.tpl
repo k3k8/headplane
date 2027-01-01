@@ -44,7 +44,7 @@ derp:
     region_name: {{ .Values.headscale.config.derp.server.regionName | quote }}
     stun_listen_addr: "0.0.0.0:{{ .Values.stun.port }}"
     private_key_path: {{ .Values.headscale.config.derp.server.privateKeyPath }}
-    automatically_add_embedded_derp_region: {{ .Values.headscale.config.derp.server.automaticallyAddEmbeddedDerpRegion }}
+    add_region_to_map: {{ .Values.headscale.config.derp.server.automaticallyAddEmbeddedDerpRegion }}
     {{- end }}
   {{- if and (not .Values.headscale.config.derp.server.enabled) .Values.headscale.config.derp.urls }}
   urls:
@@ -58,9 +58,8 @@ derp:
   {{- else }}
   paths: []
   {{- end }}
-  auto_update_enabled: true
-  update_frequency: 24h
-disable_check_updates: true
+  refresh_interval: 24h
+check_updates: false
 node:
   expiry: {{ .Values.headscale.config.nodeExpiry }}
   ephemeral:
@@ -83,7 +82,6 @@ database:
     ssl: {{ ne .Values.headscale.config.database.postgres.sslMode "disable" }}
   {{- end }}
   gorm:
-    prepare_stmt: true
     parameterized_queries: true
     skip_err_record_not_found: true
     slow_threshold: 1000
@@ -123,7 +121,7 @@ unix_socket: /etc/headscale/headscale.sock
 unix_socket_permission: "0770"
 {{- if .Values.headscale.config.oidc.enabled }}
 oidc:
-  only_start_if_oidc_is_available: {{ .Values.headscale.config.oidc.startupCheck }}
+  require_provider_at_startup: {{ .Values.headscale.config.oidc.startupCheck }}
   issuer: {{ .Values.headscale.config.oidc.issuerUrl }}
   client_id: {{ .Values.headscale.config.oidc.clientId }}
   # Secret injected via HEADSCALE_OIDC_CLIENT_SECRET env var
@@ -137,7 +135,7 @@ oidc:
     {{- toYaml .Values.headscale.config.oidc.allowedDomains | nindent 4 }}
   {{- end }}
   {{- if .Values.headscale.config.oidc.allowedUsers }}
-  allowed_users:
+  allowed_emails:
     {{- toYaml .Values.headscale.config.oidc.allowedUsers | nindent 4 }}
   {{- end }}
   {{- end }}

@@ -47,6 +47,56 @@ the next restart.
 > `includeReloadable` guards in `_helpers.tpl`, or changing it will silently do
 > nothing.
 
+## Upgrading to 0.1.14
+
+- **Needs headscale 0.30.0-beta.1 or newer. Move the chart and
+  `headscale.image.tag` in the same change, both ways.** headscale 0.30 renamed
+  part of its configuration and does not start while an old name is left, so
+  0.1.13 cannot run it. The other way round fails silently: an older image,
+  `v0.30.0-k3k8.2` included, ignores names it does not know. It would start
+  without the `oidc.allowedUsers` list, so **anyone the provider lets in could
+  join** unless `oidc.allowedDomains` also limits it.
+
+  | Rendered before | Rendered now |
+  | --- | --- |
+  | `derp.server.automatically_add_embedded_derp_region` | `derp.server.add_region_to_map` |
+  | `derp.auto_update_enabled`, `derp.update_frequency` | `derp.refresh_interval` |
+  | `disable_check_updates: true` | `check_updates: false` |
+  | `database.gorm.prepare_stmt` | removed |
+  | `oidc.only_start_if_oidc_is_available` | `oidc.require_provider_at_startup` |
+  | `oidc.allowed_users` | `oidc.allowed_emails` |
+
+  The names in your values stay the same.
+- **Back up the database first, and go back with that backup.** headscale 0.30
+  migrates it on the first start. An older image does start on the migrated
+  database, but it misreads it: nodes that still wait for approval get in, and a
+  permanent node that logged in again with an ephemeral key is deleted once it
+  goes offline. So restore the backup together with the old image and chart.
+  Nodes that joined after the backup have to log in again.
+- **Check the policy with the new version before you upgrade.** The chart keeps
+  it in the database, and headscale 0.30 refuses some policies that 0.29 took,
+  such as a grant with `"ip": ["tcp:80,443"]`: write `"tcp:80", "tcp:443"`. It
+  then stops at startup, after the migration.
+
+  ```bash
+  kubectl exec -n <ns> <pod> -c headscale -- headscale policy get > policy.hujson
+  docker run --rm -i headscale/headscale:0.30.0-beta.1 check policy - < policy.hujson
+  ```
+
+  Keep that file. The first policy saved under 0.30 deletes the older ones from
+  the database, and after that only the backup has them.
+- **Clients older than v1.86.0 are refused.** The relay's default image moves from
+  v1.80.3 to v1.104.7 for that reason. If `relay.image.tag` is set in your
+  values, check it too.
+- Headplane 0.8.4 works with headscale 0.30, but its Restrictions page reads the
+  old name and no longer lists the allowed users. headscale still applies them.
+- The pod restarts once, and headscale with it, since both run in one pod.
+  **Watch the new pod take over after the sync.** Until the old one stops, the
+  old headscale can read the new ConfigMap, where it finds no
+  `oidc.allowed_users` list. That is normally seconds. If the sync stops half
+  way, put the ConfigMap back too. Going back to 0.1.13 has no such gap: the new
+  headscale refuses the old names and keeps the list it has.
+
 ## Upgrading to 0.1.13
 
 - **Headplane moves from 0.8.3 to 0.8.4**, which fixes four permission holes.
