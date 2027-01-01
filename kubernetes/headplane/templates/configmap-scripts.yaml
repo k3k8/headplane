@@ -62,8 +62,8 @@ data:
     echo "Using pod: $POD"
 
     # Generate API key via the headscale CLI inside the sidecar
-    echo "Running: headscale apikeys create -e 100y"
-    API_KEY=$(kubectl exec -n "$NAMESPACE" -c headscale "$POD" -- headscale apikeys create -e 100y)
+    echo "Running: headscale api keys create -e 100y"
+    API_KEY=$(kubectl exec -n "$NAMESPACE" -c headscale "$POD" -- headscale api keys create -e 100y)
     if [[ -z "$API_KEY" ]]; then
       echo "Error: headscale returned an empty API key"
       exit 1

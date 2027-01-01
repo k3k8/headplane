@@ -57,7 +57,9 @@ headscale:
   image:
     repository: headscale/headscale
     pullPolicy: IfNotPresent
-    tag: "0.28.0"
+    # 0.30.0-beta.1 or newer: the chart renders the key names of 0.30, and an
+    # older image ignores them without a word.
+    tag: "0.30.0-beta.1"
   config:
     # Public URL for Headscale coordination server
     url: https://headscale.example.com
@@ -159,7 +161,8 @@ relay:
   image:
     repository: ghcr.io/tailscale/tailscale
     pullPolicy: IfNotPresent
-    tag: "v1.80.3"
+    # headscale 0.30 refuses clients older than v1.86.0.
+    tag: "v1.104.7"
   config:
     hostname: ""
     loginServer: ""
