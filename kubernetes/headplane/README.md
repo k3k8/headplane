@@ -74,6 +74,11 @@ the next restart.
 - Headplane 0.8.4 works with headscale 0.30, but its Restrictions page reads the
   old name and no longer lists the allowed users. headscale still applies them.
 - The pod restarts once, and headscale with it, since both run in one pod.
+  **Watch the new pod take over after the sync.** Until the old one stops, the
+  old headscale can read the new ConfigMap, where it finds no
+  `oidc.allowed_users` list. That is normally seconds. If the sync stops half
+  way, put the ConfigMap back too. Going back to 0.1.13 has no such gap: the new
+  headscale refuses the old names and keeps the list it has.
 
 ## Upgrading to 0.1.13
 
