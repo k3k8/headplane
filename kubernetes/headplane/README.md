@@ -67,7 +67,24 @@ the next restart.
   | `oidc.allowed_users` | `oidc.allowed_emails` |
 
   The names in your values stay the same.
-- **Back up the database first.** headscale 0.30 migrates it on the first start.
+- **Back up the database first, and go back with that backup.** headscale 0.30
+  migrates it on the first start. An older image does start on the migrated
+  database, but it misreads it: nodes that still wait for approval get in, and a
+  permanent node that logged in again with an ephemeral key is deleted once it
+  goes offline. So restore the backup together with the old image and chart.
+  Nodes that joined after the backup have to log in again.
+- **Check the policy with the new version before you upgrade.** The chart keeps
+  it in the database, and headscale 0.30 refuses some policies that 0.29 took,
+  such as a grant with `"ip": ["tcp:80,443"]`: write `"tcp:80", "tcp:443"`. It
+  then stops at startup, after the migration.
+
+  ```bash
+  kubectl exec -n <ns> <pod> -c headscale -- headscale policy get > policy.hujson
+  docker run --rm -i headscale/headscale:0.30.0-beta.1 check policy - < policy.hujson
+  ```
+
+  Keep that file. The first policy saved under 0.30 deletes the older ones from
+  the database, and after that only the backup has them.
 - **Clients older than v1.86.0 are refused.** The relay's default image moves from
   v1.80.3 to v1.104.7 for that reason. If `relay.image.tag` is set in your
   values, check it too.
